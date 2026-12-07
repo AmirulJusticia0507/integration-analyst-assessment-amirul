@@ -1,0 +1,184 @@
+openapi: 3.1.0
+info:
+  title: PT. XYZ Fintech - Online Loan Service API
+  version: 1.0.0
+  description: >
+    Spesifikasi API untuk menangani pengajuan pinjaman online dari Mobile Apps
+    ke lapisan integrasi (SOA) sebelum diteruskan ke Credit Scoring & Core Banking System.
+
+servers:
+  - url: https://api.xyzfintech.co.id/v1
+    description: Production Gateway
+
+paths:
+  /loans/applications:
+    post:
+      summary: Mengajukan Pinjaman Online Baru
+      description: Menerima data pengajuan pinjaman nasabah, memvalidasi limit, dan memicu proses credit scoring.
+      operationId: createLoanApplication
+      tags:
+        - Loan Origination
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: X-Correlation-ID
+          in: header
+          required: true
+          description: ID unik untuk pelacakan log end-to-end di Kibana.
+          schema:
+            type: string
+            format: uuid
+            example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: X-Idempotency-Key
+          in: header
+          required: true
+          description: Mencegah duplikasi pengajuan pinjaman akibat retry jaringan.
+          schema:
+            type: string
+            example: "req-loan-usr9821-20261207"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanApplicationRequest'
+      responses:
+        '201':
+          description: Pengajuan pinjaman berhasil diterima dan sedang diproses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanApplicationResponse'
+        '400':
+          description: Validasi input gagal (misal nominal melebihi limit atau tenor tidak valid).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Nasabah tidak memenuhi syarat kelayakan kredit (Eligible Check Failed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Kesalahan internal pada lapisan integrasi atau Core Banking System.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoanApplicationRequest:
+      type: object
+      required:
+        - customer_id
+        - product_code
+        - loan_amount
+        - tenor_months
+        - disbursement_account
+      properties:
+        customer_id:
+          type: string
+          description: ID unik nasabah yang sudah lolos verifikasi e-KYC.
+          example: "CUST-202600891"
+        product_code:
+          type: string
+          description: Kode produk pinjaman di Core Banking System.
+          example: "KTA-INSTANT-01"
+        loan_amount:
+          type: number
+          format: double
+          minimum: 500000
+          maximum: 20000000
+          description: Nominal pinjaman dalam Rupiah (IDR).
+          example: 5000000
+        tenor_months:
+          type: integer
+          enum: [3, 6, 12]
+          description: Jangka waktu cicilan dalam bulan.
+          example: 6
+        purpose:
+          type: string
+          description: Tujuan penggunaan dana.
+          example: "Modal Usaha"
+        disbursement_account:
+          type: object
+          required:
+            - bank_code
+            - account_number
+            - account_holder_name
+          properties:
+            bank_code:
+              type: string
+              example: "014"
+            account_number:
+              type: string
+              example: "1234567890"
+            account_holder_name:
+              type: string
+              example: "Budi Santoso"
+
+    LoanApplicationResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "SUCCESS"
+        message:
+          type: string
+          example: "Pengajuan pinjaman diterima dan sedang dalam tahap verifikasi."
+        data:
+          type: object
+          properties:
+            application_id:
+              type: string
+              example: "LOAN-20261207-00412"
+            application_status:
+              type: string
+              enum: [SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED]
+              example: "UNDER_REVIEW"
+            principal_amount:
+              type: number
+              example: 5000000
+            interest_rate_monthly:
+              type: number
+              description: Suku bunga flat per bulan dalam persen.
+              example: 1.5
+            admin_fee:
+              type: number
+              example: 150000
+            net_disbursement_amount:
+              type: number
+              description: Dana bersih yang akan ditransfer ke rekening nasabah.
+              example: 4850000
+            estimated_monthly_installment:
+              type: number
+              example: 908333
+            submitted_at:
+              type: string
+              format: date-time
+              example: "2026-12-07T14:30:00+07:00"
+
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "ERROR"
+        error_code:
+          type: string
+          example: "LIMIT_EXCEEDED"
+        message:
+          type: string
+          example: "Nominal pengajuan melebihi sisa limit kredit nasabah."
+        correlation_id:
+          type: string
+          example: "550e8400-e29b-41d4-a716-446655440000"
